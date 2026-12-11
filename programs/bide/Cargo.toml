@@ -1,0 +1,37 @@
+[package]
+name = "bide"
+version = "0.1.0"
+description = "Bide: wait before you buy. A USDC time-lock vault."
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "bide"
+
+[features]
+default = []
+cpi = ["no-entrypoint"]
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+custom-heap = []
+custom-panic = []
+anchor-debug = []
+# Swaps in devnet USDC so the vault can be tried on devnet for free.
+devnet = []
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
+
+[dependencies]
+anchor-lang = "1.2.2"
+anchor-spl = "1.2.2"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }
+
+[dev-dependencies]
+solana-program-test = "3"
+solana-sdk = "3"
+spl-token-interface = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+solana-program-pack = "3"
+solana-program-option = "3"

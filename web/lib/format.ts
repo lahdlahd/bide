@@ -1,0 +1,43 @@
+// Number formatting shared by the pages. Safe to use in the browser.
+
+export function usd(n: number | null | undefined): string {
+  if (n === null || n === undefined || !Number.isFinite(n)) return "–";
+  if (n === 0) return "$0";
+  const a = Math.abs(n);
+  if (a >= 1e9) return `$${(n / 1e9).toFixed(2)}B`;
+  if (a >= 1e6) return `$${(n / 1e6).toFixed(2)}M`;
+  if (a >= 1e3) return `$${(n / 1e3).toFixed(1)}K`;
+  if (a >= 1) return `$${n.toFixed(2)}`;
+  // Tiny prices: keep 3 significant digits, e.g. $0.0000213
+  return `$${n.toPrecision(3).replace(/(\.\d*?[1-9])0+$/, "$1")}`;
+}
+
+export function percent(n: number | null | undefined, signed = true): string {
+  if (n === null || n === undefined || !Number.isFinite(n)) return "–";
+  const v = Math.abs(n) >= 10 ? Math.round(n).toString() : n.toFixed(1);
+  return `${signed && n > 0 ? "+" : ""}${v}%`;
+}
+
+export function count(n: number | null | undefined): string {
+  if (n === null || n === undefined || !Number.isFinite(n)) return "–";
+  return Math.round(n).toLocaleString("en-US");
+}
+
+export function shortAddress(a: string): string {
+  return a.length > 10 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a;
+}
+
+export function ago(iso: string, now = Date.now()): string {
+  const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
+  if (s < 60) return `${s}s ago`;
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min ago`;
+  const h = Math.floor(m / 60);
+  if (h >= 48) return `${Math.floor(h / 24)} days ago`;
+  return `${h}h ${m % 60}m ago`;
+}
+
+export function tone(n: number | null | undefined): "up" | "down" | "flat" {
+  if (n === null || n === undefined || Math.abs(n) < 0.5) return "flat";
+  return n > 0 ? "up" : "down";
+}
