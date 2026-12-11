@@ -27,7 +27,7 @@ export interface BideReport {
   error?: string;
 }
 
-async function realPriceAt(snap: Snapshot, target: number, now: number): Promise<PriceAt> {
+export async function realPriceAt(snap: Snapshot, target: number, now: number): Promise<PriceAt> {
   if (now - target <= LIVE_PRICE_WINDOW_S) {
     const p = (await tokenMarket(snap.mint)).priceUsd;
     return { priceUsd: p, at: new Date(now * 1000).toISOString(), source: p === null ? "none" : "live" };

@@ -1,7 +1,7 @@
 //! Bide: wait before you buy.
 //!
 //! A small USDC time-lock. A user sets USDC aside in a vault that only this
-//! program controls, for 1, 6 or 24 hours. Funds can only ever go back to the
+//! program controls, for 30 minutes up to 72 hours. Funds can only ever go back to the
 //! user who deposited them. There is no admin key.
 //!
 //! Unaudited hackathon build. Deposits are capped at 25 USDC in the program.
@@ -22,6 +22,10 @@ pub const USDC_MINT: Pubkey = pubkey!("4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDn
 /// 25 USDC (6 decimals). Enforced on chain, not only in the app.
 pub const MAX_DEPOSIT: u64 = 25_000_000;
 
+/// Shortest and longest wait, in seconds: 30 minutes and 72 hours.
+pub const MIN_WAIT_SECONDS: u32 = 30 * 60;
+pub const MAX_WAIT_SECONDS: u32 = 72 * 60 * 60;
+
 /// How many times one bide can be extended with "Bide again".
 pub const MAX_EXTENDS: u8 = 3;
 
@@ -37,13 +41,14 @@ pub mod bide {
         ctx: Context<CreateBide>,
         bide_id: u64,
         amount: u64,
-        wait: Wait,
+        wait_seconds: u32,
         strict: bool,
         target_mint: Pubkey,
     ) -> Result<()> {
         require!(amount > 0, BideError::ZeroAmount);
         require!(amount <= MAX_DEPOSIT, BideError::OverCap);
         require!(target_mint != USDC_MINT, BideError::TargetIsUsdc);
+        let wait = checked_wait(wait_seconds)?;
 
         let now = Clock::get()?.unix_timestamp;
 
@@ -65,9 +70,7 @@ pub mod bide {
         bide.bide_id = bide_id;
         bide.amount = amount;
         bide.created_at = now;
-        bide.unlock_at = now
-            .checked_add(wait.seconds())
-            .ok_or(BideError::MathOverflow)?;
+        bide.unlock_at = now.checked_add(wait).ok_or(BideError::MathOverflow)?;
         bide.status = BideStatus::Active;
         bide.strict = strict;
         bide.extend_count = 0;
@@ -97,15 +100,14 @@ pub mod bide {
     }
 
     /// "Bide again": after the wait, starts a new wait. The USDC stays put.
-    pub fn extend(ctx: Context<ExtendBide>, wait: Wait) -> Result<()> {
+    pub fn extend(ctx: Context<ExtendBide>, wait_seconds: u32) -> Result<()> {
+        let wait = checked_wait(wait_seconds)?;
         let now = Clock::get()?.unix_timestamp;
         let bide = &mut ctx.accounts.bide;
         require!(now >= bide.unlock_at, BideError::StillWaiting);
         require!(bide.extend_count < MAX_EXTENDS, BideError::TooManyExtends);
 
-        bide.unlock_at = now
-            .checked_add(wait.seconds())
-            .ok_or(BideError::MathOverflow)?;
+        bide.unlock_at = now.checked_add(wait).ok_or(BideError::MathOverflow)?;
         bide.extend_count += 1;
         bide.status = BideStatus::Extended;
 
@@ -125,6 +127,15 @@ pub mod bide {
         require!(now >= ctx.accounts.bide.unlock_at, BideError::StillWaiting);
         settle(ctx, true)
     }
+}
+
+/// A wait must be from 30 minutes to 72 hours.
+fn checked_wait(wait_seconds: u32) -> Result<i64> {
+    require!(
+        (MIN_WAIT_SECONDS..=MAX_WAIT_SECONDS).contains(&wait_seconds),
+        BideError::WaitOutOfRange
+    );
+    Ok(i64::from(wait_seconds))
 }
 
 /// Shared by cancel and release: vault -> owner, then close the vault.
@@ -285,23 +296,6 @@ pub enum BideStatus {
     Extended,
 }
 
-#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Wait {
-    OneHour,
-    SixHours,
-    OneDay,
-}
-
-impl Wait {
-    pub fn seconds(self) -> i64 {
-        match self {
-            Wait::OneHour => 60 * 60,
-            Wait::SixHours => 6 * 60 * 60,
-            Wait::OneDay => 24 * 60 * 60,
-        }
-    }
-}
-
 #[event]
 pub struct BideCreated {
     pub bide: Pubkey,
@@ -348,4 +342,6 @@ pub enum BideError {
     TooManyExtends,
     #[msg("Time overflow")]
     MathOverflow,
+    #[msg("Choose a wait between 30 minutes and 72 hours")]
+    WaitOutOfRange,
 }

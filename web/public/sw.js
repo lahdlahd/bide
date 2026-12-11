@@ -4,7 +4,7 @@ self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
 self.addEventListener("push", (event) => {
-  let msg = { title: "Bide", body: "Something changed on one of your bides.", url: "/" };
+  let msg = { title: "Bide", body: "Something changed on one of your bides.", url: "/app" };
   try {
     if (event.data) msg = { ...msg, ...event.data.json() };
   } catch {
@@ -24,7 +24,7 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const target = new URL((event.notification.data && event.notification.data.url) || "/", self.location.origin);
+  const target = new URL((event.notification.data && event.notification.data.url) || "/app", self.location.origin);
   if (target.origin !== self.location.origin) return; // only ever open Bide's own pages
   event.waitUntil(
     (async () => {

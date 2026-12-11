@@ -3,7 +3,7 @@
 // Pure functions, so the rules are unit-tested without a chain.
 import { Buffer } from "buffer";
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
-import { DISCRIMINATORS, WAITS } from "./program";
+import { DISCRIMINATORS, validWait } from "./program";
 import type { DecisionKind } from "../types";
 
 /** SPL Memo v2, on every Solana cluster and in solana-test-validator. */
@@ -70,8 +70,6 @@ export function checkCreate(tx: TxFacts, programId: string, owner: string, bide:
   return null;
 }
 
-const WAIT_SECONDS = Object.values(WAITS).sort((a, b) => a.index - b.index).map((w) => w.seconds);
-
 export type SettleResult =
   | { ok: true; kind: DecisionKind; unlockAt?: number }
   | { ok: false; error: string };
@@ -101,7 +99,8 @@ export function checkSettle(tx: TxFacts, programId: string, owner: string, bide:
     return { ok: true, kind: "buy" };
   }
   if (claimed !== "extend") return { ok: false, error: "That transaction was a Bide again, not that decision." };
-  const seconds = WAIT_SECONDS[ix.data[8]];
-  if (seconds === undefined) return { ok: false, error: "That Bide again had an unknown wait." };
+  const d = ix.data;
+  const seconds = d.length >= 12 ? (d[8] | (d[9] << 8) | (d[10] << 16)) + d[11] * 0x1000000 : NaN;
+  if (!validWait(seconds)) return { ok: false, error: "That Bide again had an unknown wait." };
   return { ok: true, kind: "extend", unlockAt: at + seconds };
 }

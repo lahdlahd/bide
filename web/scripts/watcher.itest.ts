@@ -106,7 +106,7 @@ describe("watcher and Web Push", () => {
 
   it("subscribes a browser to a bide", async () => {
     id = await writeSnapshot(target.toBase58());
-    const { ix, bide: b } = createBideIx({ owner: user.publicKey, bideId: 7n, amount: 2_000_000n, wait: "1h", strict: false, targetMint: target });
+    const { ix, bide: b } = createBideIx({ owner: user.publicKey, bideId: 7n, amount: 2_000_000n, wait: 3600, strict: false, targetMint: target });
     const sig = await send(ix, linkMemoIx(id));
     bide = b.toBase58();
     expect((await post(`/api/snapshot/${id}/link`, { bide, signature: sig })).status).toBe(201);
@@ -138,7 +138,7 @@ describe("watcher and Web Push", () => {
     expect(bodies.map((b) => b.title)).toEqual(bodies.map(() => "TEST: a big change while you wait"));
     expect(bodies.map((b) => b.body).join(" ")).toMatch(/Price is down 50%/);
     expect(bodies.map((b) => b.body).join(" ")).toMatch(/Liquidity is down 67%/);
-    expect(bodies[0].url).toBe(`/watch/${id}`);
+    expect(bodies[0].url).toBe(`/app/bide/${id}`);
 
     const again = await (await cron()).json();
     expect(again.reports.find((x: { id: string }) => x.id === id).sent).toBe(0);
@@ -148,8 +148,9 @@ describe("watcher and Web Push", () => {
     const cancelSig = await send(cancelIx(user.publicKey, new (await import("@solana/web3.js")).PublicKey(bide)));
     expect((await post(`/api/snapshot/${id}/decision`, { kind: "cancel", signatures: [cancelSig] })).status).toBe(201);
 
-    // Pretend the decision was a day and an hour ago.
+    // Pretend it was a Walk away (a cancel is never scored) a day and an hour ago.
     const s = JSON.parse(readFileSync(snapFile(id), "utf8"));
+    s.decisions[0].kind = "walk";
     s.decisions[0].at = new Date(Date.now() - 25 * 3600 * 1000).toISOString();
     writeFileSync(snapFile(id), JSON.stringify(s));
 
@@ -169,8 +170,8 @@ describe("watcher and Web Push", () => {
     expect((await fetch(`${base}/api/history/not-a-wallet`)).status).toBe(400);
     const h = await (await fetch(`${base}/api/history/${user.publicKey.toBase58()}`)).json();
     expect(h.rows).toHaveLength(1);
-    expect(h.rows[0]).toMatchObject({ id, symbol: "TEST", kind: "cancel", status: "unscored", amountUsdc: 2 });
-    expect(h.totals).toMatchObject({ bides: 1, scored: 0 });
+    expect(h.rows[0]).toMatchObject({ id, symbol: "TEST", kind: "walk", status: "scored", amountUsdc: 2 });
+    expect(h.totals).toMatchObject({ bides: 1, scored: 1, cancelled: 0 });
     const empty = await (await fetch(`${base}/api/history/${Keypair.generate().publicKey.toBase58()}`)).json();
     expect(empty.rows).toEqual([]);
   });

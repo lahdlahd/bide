@@ -64,7 +64,7 @@ describe("linking a snapshot to a bide", () => {
 describe("recording a decision", () => {
   const cancel = { program: PROGRAM, accounts: settleAccounts(OWNER, BIDE), data: data(DISCRIMINATORS.cancel) };
   const release = { program: PROGRAM, accounts: settleAccounts(OWNER, BIDE), data: data(DISCRIMINATORS.release) };
-  const extend = { program: PROGRAM, accounts: [OWNER, BIDE], data: data(DISCRIMINATORS.extend, 1) };
+  const extend = { program: PROGRAM, accounts: [OWNER, BIDE], data: data(DISCRIMINATORS.extend, 0x60, 0x54, 0, 0) }; // 6 hours
 
   it("works out cancel or walk away from the time, whatever the browser says", () => {
     expect(checkSettle(tx({ blockTime: 500, instructions: [cancel] }), PROGRAM, OWNER, BIDE, "walk", 1_000)).toEqual({ ok: true, kind: "cancel" });

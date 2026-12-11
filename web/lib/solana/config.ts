@@ -46,4 +46,17 @@ export function explorerTx(sig: string): string {
   return `https://explorer.solana.com/tx/${sig}?cluster=custom&customUrl=${encodeURIComponent(rpcUrl())}`;
 }
 
+export function explorerAddress(address: string): string {
+  const c = cluster();
+  if (c === "mainnet") return `https://solscan.io/account/${address}`;
+  if (c === "devnet") return `https://solscan.io/account/${address}?cluster=devnet`;
+  return `https://explorer.solana.com/address/${address}?cluster=custom&customUrl=${encodeURIComponent(rpcUrl())}`;
+}
+
 export const canBuyNow = () => cluster() === "mainnet";
+
+/** The wallet the landing page shows as the demo (read-only), if one is set. */
+export function demoWallet(): string | null {
+  const w = process.env.NEXT_PUBLIC_DEMO_WALLET || "";
+  return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(w) ? w : null;
+}

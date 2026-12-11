@@ -11,9 +11,16 @@ import { finalDecision } from "./watcher";
 import type { DecisionKind, PriceAt, Snapshot } from "./types";
 
 export const HISTORY_RULE =
-  "Bide scores each decision by the token's price 24 hours after it. Walk away: saved is what the amount would have lost if the price fell, missed is what it would have gained if the price rose. Buy now: what the tokens you got were worth 24 hours later, against the USDC you paid. Cancelled bides are listed but not scored.";
+  "24 hours after each decision, Bide checks the token's price. Walk away: saved is what you would have lost if it fell, missed is what you would have gained if it rose. Buy: what your tokens were worth 24 hours later, against the USDC you paid. Cancelled bides aren't scored. The 24-hour check is only a scorecard: your money settles the moment you decide.";
 
-export type HistoryStatus = "open" | "waiting" | "scored" | "unscored";
+/**
+ * open: no decision yet (the USDC is still in the vault, Bide again included).
+ * waiting: decided (walk away or buy), the 24-hour check hasn't happened yet.
+ * scored: decided and checked.
+ * unscored: decided, but CoinGecko had no price to check against.
+ * cancelled: the USDC came back before a decision, so it's never scored.
+ */
+export type HistoryStatus = "open" | "waiting" | "scored" | "unscored" | "cancelled";
 
 export interface HistoryRow {
   id: string;
@@ -28,6 +35,8 @@ export interface HistoryRow {
   kind: Exclude<DecisionKind, "extend"> | "open";
   rounds: number; // how many times they chose Bide again
   decidedAt: string | null;
+  /** When the 24-hour check is (or was) due: the decision time plus 24 hours. */
+  checkAt: string | null;
   priceAtDecision: number | null;
   after24h: PriceAt | null;
   /** Price change from the decision to 24h later, in percent. */
@@ -50,6 +59,8 @@ export interface HistoryTotals {
   bides: number;
   scored: number;
   waiting: number;
+  open: number;
+  cancelled: number;
   saved: number;
   missed: number;
   gain: number;
@@ -76,6 +87,7 @@ export function historyRow(snap: Snapshot, now = Date.now()): HistoryRow | null 
     kind: final ? (final.kind as HistoryRow["kind"]) : "open",
     rounds: decisions.filter((d) => d.kind === "extend").length,
     decidedAt: final?.at ?? null,
+    checkAt: final && final.kind !== "cancel" ? new Date(Date.parse(final.at) + 24 * 3600 * 1000).toISOString() : null,
     priceAtDecision: final?.priceUsd ?? null,
     after24h: final?.after24h ?? null,
     move24h: null,
@@ -93,21 +105,22 @@ export function historyRow(snap: Snapshot, now = Date.now()): HistoryRow | null 
   };
   if (!final) return row;
 
+  if (final.kind === "cancel") {
+    row.status = "cancelled";
+    row.note = "Cancelled · not scored";
+    row.after24h = null;
+    return row;
+  }
+
   const p0 = final.priceUsd;
   const p24 = final.after24h?.priceUsd ?? null;
   if (good(p0) && good(p24)) row.move24h = ((p24 - p0) / p0) * 100;
 
   if (!final.after24h) {
-    const due = Date.parse(final.at) + 24 * 3600 * 1000;
     row.status = "waiting";
-    row.note = now < due ? "Scored 24 hours after the decision." : "Waiting for the 24-hour price.";
+    row.note = null; // the page shows "Checked at <checkAt>" in the reader's own time
     if (final.kind === "buy") fillBuy(row, final.usdcSpent, final.tokensReceived, p0, null);
-    return row;
-  }
-
-  if (final.kind === "cancel") {
-    row.status = "unscored";
-    row.note = "Cancelled, so not scored.";
+    void now;
     return row;
   }
 
@@ -163,11 +176,25 @@ export function historyTotals(rows: HistoryRow[]): HistoryTotals {
     bides: rows.length,
     scored: scored.length,
     waiting: rows.filter((r) => r.status === "waiting").length,
+    open: rows.filter((r) => r.status === "open").length,
+    cancelled: rows.filter((r) => r.status === "cancelled").length,
     saved: sum("saved"),
     missed: sum("missed"),
     gain: sum("gain"),
     loss: sum("loss"),
   };
+}
+
+/** "1 scored · 1 waiting for the 24-hour check · 1 still open · 1 cancelled (not scored)" */
+export function historySummary(t: HistoryTotals): string {
+  return `${t.scored} scored · ${t.waiting} waiting for the 24-hour check · ${t.open} still open · ${t.cancelled} cancelled (not scored)`;
+}
+
+/** Snapshots whose 24-hour check is due but not filled in yet (walk away and buy only). */
+export function outcomeDue(snap: Snapshot, now = Date.now()): boolean {
+  const final = finalDecision(snap);
+  if (!final || final.kind === "cancel" || final.after24h) return false;
+  return now >= Date.parse(final.at) + 24 * 3600 * 1000;
 }
 
 /** Newest first, and only bides with a vault. */

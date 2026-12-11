@@ -3,9 +3,10 @@
 // Bide's own readings of CoinGecko data, not CoinGecko fields and not advice.
 import { RULES, type Comparison } from "./compare";
 import { isMissing } from "./types";
+import { usd } from "./format";
 
 const pct = (n: number) => `${Math.abs(n) >= 10 ? Math.round(Math.abs(n)) : Math.abs(n).toFixed(1)}%`;
-const money = (n: number) => `$${n >= 100 ? n.toFixed(0) : n.toFixed(2)}`;
+const money = usd;
 
 export interface DecisionPoint {
   text: string;

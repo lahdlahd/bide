@@ -1,6 +1,6 @@
 "use client";
-// Candles for the token's top pool since the user wanted it, with a line at the
-// snapshot price ("when you wanted it") and volume bars underneath.
+// Candles for the token's top pool, with volume bars underneath. On a bide, a
+// dashed line marks the price when the user wanted the token.
 import { useEffect, useRef } from "react";
 import {
   CandlestickSeries,
@@ -8,25 +8,23 @@ import {
   HistogramSeries,
   LineStyle,
   createChart,
-  createSeriesMarkers,
   type IChartApi,
   type IPriceLine,
   type ISeriesApi,
-  type ISeriesMarkersPluginApi,
-  type Time,
   type UTCTimestamp,
 } from "lightweight-charts";
 import type { Candle } from "@/lib/types";
 
 interface Props {
   candles: Candle[];
-  snapshotTime: number; // unix seconds
-  snapshotPrice: number | null;
-  candleSeconds: number;
+  snapshotPrice?: number | null;
+  small?: boolean;
+  label?: string;
 }
 
-const UP = "#3fb68b";
-const DOWN = "#e5534b";
+const UP = "#4cc38a";
+const DOWN = "#f0716b";
+const SAND = "#f2b84b";
 
 function precisionFor(price: number): { precision: number; minMove: number } {
   if (!price || !Number.isFinite(price)) return { precision: 4, minMove: 0.0001 };
@@ -36,12 +34,11 @@ function precisionFor(price: number): { precision: number; minMove: number } {
 
 const local = (t: number) => new Date(t * 1000);
 
-export default function Chart({ candles, snapshotTime, snapshotPrice, candleSeconds }: Props) {
+export default function Chart({ candles, snapshotPrice = null, small = false, label }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi | null>(null);
   const candleSeries = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const volumeSeries = useRef<ISeriesApi<"Histogram"> | null>(null);
-  const markers = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const line = useRef<IPriceLine | null>(null);
   const fitted = useRef(false);
 
@@ -49,16 +46,16 @@ export default function Chart({ candles, snapshotTime, snapshotPrice, candleSeco
     if (!el.current) return;
     const c = createChart(el.current, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: "#9aa4b2", fontFamily: "inherit" },
+      layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: "#a5adb8", fontFamily: "JetBrains Mono Variable, ui-monospace, monospace", fontSize: 11 },
       grid: { vertLines: { color: "rgba(255,255,255,0.04)" }, horzLines: { color: "rgba(255,255,255,0.04)" } },
       rightPriceScale: { borderVisible: false },
       timeScale: {
         borderVisible: false,
         timeVisible: true,
         secondsVisible: false,
-        tickMarkFormatter: (t: number) => local(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        tickMarkFormatter: (t: number) => local(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }),
       },
-      localization: { timeFormatter: (t: number) => local(t).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) },
+      localization: { timeFormatter: (t: number) => local(t).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) },
       crosshair: { mode: 0 },
     });
     candleSeries.current = c.addSeries(CandlestickSeries, {
@@ -71,7 +68,6 @@ export default function Chart({ candles, snapshotTime, snapshotPrice, candleSeco
     volumeSeries.current = c.addSeries(HistogramSeries, { priceScaleId: "", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
     volumeSeries.current.priceScale().applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
     candleSeries.current.priceScale().applyOptions({ scaleMargins: { top: 0.08, bottom: 0.25 } });
-    markers.current = createSeriesMarkers(candleSeries.current, []);
     chart.current = c;
     return () => {
       c.remove();
@@ -92,7 +88,7 @@ export default function Chart({ candles, snapshotTime, snapshotPrice, candleSeco
       candles.map((k) => ({
         time: k.time as UTCTimestamp,
         value: k.volume,
-        color: k.close >= k.open ? "rgba(63,182,139,0.35)" : "rgba(229,83,75,0.35)",
+        color: k.close >= k.open ? "rgba(76,195,138,0.35)" : "rgba(240,113,107,0.35)",
       })),
     );
 
@@ -103,25 +99,18 @@ export default function Chart({ candles, snapshotTime, snapshotPrice, candleSeco
         ? null
         : cs.createPriceLine({
             price: snapshotPrice,
-            color: "#f2c94c",
+            color: SAND,
             lineWidth: 1,
             lineStyle: LineStyle.Dashed,
             axisLabelVisible: true,
-            title: "when you wanted it",
+            title: "When you wanted it",
           });
-
-    // Arrow on the candle that holds the snapshot moment.
-    const markTime = Math.floor(snapshotTime / candleSeconds) * candleSeconds;
-    const hasBar = candles.some((k) => k.time === markTime);
-    markers.current?.setMarkers(
-      hasBar ? [{ time: markTime as UTCTimestamp, position: "aboveBar", color: "#f2c94c", shape: "arrowDown", text: "you wanted it" }] : [],
-    );
 
     if (!fitted.current && candles.length) {
       chart.current?.timeScale().fitContent();
       fitted.current = true;
     }
-  }, [candles, snapshotPrice, snapshotTime, candleSeconds]);
+  }, [candles, snapshotPrice]);
 
-  return <div ref={el} className="chart" role="img" aria-label="Price candles since you wanted this token, with volume underneath" />;
+  return <div ref={el} className={small ? "chart small" : "chart"} role="img" aria-label={label ?? "Price candles with volume underneath"} />;
 }

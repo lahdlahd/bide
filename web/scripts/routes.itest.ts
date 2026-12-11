@@ -58,7 +58,7 @@ describe("link and decision routes", () => {
     const id = writeSnapshot(target.toBase58(), false);
     const wrongId = writeSnapshot(Keypair.generate().publicKey.toBase58(), false);
     const mockId = writeSnapshot(target.toBase58(), true);
-    const { ix, bide } = createBideIx({ owner: user.publicKey, bideId: 42n, amount: 3_000_000n, wait: "6h", strict: false, targetMint: target });
+    const { ix, bide } = createBideIx({ owner: user.publicKey, bideId: 42n, amount: 3_000_000n, wait: 6 * 3600, strict: false, targetMint: target });
     const sig = await send(ix, linkMemoIx(id));
 
     // Someone else's snapshot for the same token can't claim this bide: the memo names the owner's snapshot.
@@ -67,7 +67,7 @@ describe("link and decision routes", () => {
     expect(stolen.status).toBe(400);
     expect((await stolen.json()).error).toMatch(/different snapshot/);
     // A real transaction that didn't create this bide doesn't count either.
-    const { ix: ix2, bide: bide2 } = createBideIx({ owner: user.publicKey, bideId: 43n, amount: 1_000_000n, wait: "1h", strict: false, targetMint: target });
+    const { ix: ix2, bide: bide2 } = createBideIx({ owner: user.publicKey, bideId: 43n, amount: 1_000_000n, wait: 3600, strict: false, targetMint: target });
     const sig2 = await send(ix2, linkMemoIx(attackerId));
     expect((await post(`/api/snapshot/${id}/link`, { bide: bide.toBase58(), signature: sig2 })).status).toBe(400);
     await send(cancelIx(user.publicKey, bide2));

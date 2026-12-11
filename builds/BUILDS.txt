@@ -1,0 +1,9 @@
+Ready-built Bide program (SBPF v3), program ID 66c977aF2AowCzKL64Sf5GeGmq3sBNGh5pcQzo7cyL5p
+Built Dec 11 2026. Check with: sha256sum bide-*.so
+
+e10356083f5568d2aaf53c0590a6b2d0618c44f9c09538f42c3a308120fdce5c  bide-devnet.so
+1e06884940d38ff52fbb37e728d5d66ac688baaa01071dc064867e9acf65b71b  bide-mainnet.so
+
+Devnet upgrade:  solana program deploy bide-devnet.so --program-id <path to your bide-keypair.json> -ud
+Mainnet deploy:  solana program deploy bide-mainnet.so --program-id <path to your bide-keypair.json> -um
+Never deploy bide-devnet.so to mainnet.

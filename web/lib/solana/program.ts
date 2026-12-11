@@ -27,14 +27,34 @@ export const USDC_DECIMALS = 6;
 export const MAX_DEPOSIT_USDC = 25;
 export const MAX_EXTENDS = 3;
 
-export type WaitChoice = "1h" | "6h" | "24h";
-export const WAITS: Record<WaitChoice, { index: number; seconds: number; label: string }> = {
-  "1h": { index: 0, seconds: 3600, label: "1 hour" },
-  "6h": { index: 1, seconds: 6 * 3600, label: "6 hours" },
-  "24h": { index: 2, seconds: 24 * 3600, label: "24 hours" },
-};
+/** The program takes any wait from 30 minutes to 72 hours, in seconds. */
+export const MIN_WAIT_SECONDS = 30 * 60;
+export const MAX_WAIT_SECONDS = 72 * 3600;
+export const WAIT_PRESETS = [
+  { seconds: 30 * 60, label: "30 min" },
+  { seconds: 3600, label: "1 hour" },
+  { seconds: 6 * 3600, label: "6 hours" },
+  { seconds: 24 * 3600, label: "24 hours" },
+] as const;
+export const DEFAULT_WAIT_SECONDS = 3600;
 
-/** Program errors 6000 to 6008, in the program's order, in plain words. */
+export function validWait(seconds: number): boolean {
+  return Number.isInteger(seconds) && seconds >= MIN_WAIT_SECONDS && seconds <= MAX_WAIT_SECONDS;
+}
+
+/** "1 hour", "90 minutes", "2 days 6 hours". */
+export function waitLabel(seconds: number): string {
+  const preset = WAIT_PRESETS.find((w) => w.seconds === seconds);
+  if (preset) return preset.label === "30 min" ? "30 minutes" : preset.label;
+  if (seconds % 3600 === 0) {
+    const h = seconds / 3600;
+    return `${h} hour${h === 1 ? "" : "s"}`;
+  }
+  const m = Math.round(seconds / 60);
+  return `${m} minute${m === 1 ? "" : "s"}`;
+}
+
+/** Program errors 6000 to 6009, in the program's order, in plain words. */
 export const PROGRAM_ERRORS = [
   "The amount must be more than zero.",
   "The amount is over the 25 USDC cap for this build.",
@@ -45,6 +65,7 @@ export const PROGRAM_ERRORS = [
   "Strict mode is on, so cancel unlocks when the wait ends.",
   "This bide has already been extended 3 times.",
   "Time overflow.",
+  "Choose a wait between 30 minutes and 72 hours.",
 ];
 
 export interface BideAccount {
@@ -61,6 +82,17 @@ export interface BideAccount {
 }
 
 export const BIDE_ACCOUNT_SIZE = 8 + 32 + 32 + 8 + 8 + 8 + 8 + 1 + 1 + 1 + 1 + 1;
+
+const u32le = (v: number) => {
+  const b = new Uint8Array(4);
+  new DataView(b.buffer).setUint32(0, v, true);
+  return b;
+};
+
+function checkWait(seconds: number): number {
+  if (!validWait(seconds)) throw new Error("Choose a wait between 30 minutes and 72 hours.");
+  return seconds;
+}
 
 const u64le = (v: bigint) => {
   const b = new Uint8Array(8);
@@ -127,7 +159,8 @@ export function createBideIx(args: {
   owner: PublicKey;
   bideId: bigint;
   amount: bigint;
-  wait: WaitChoice;
+  /** Wait in seconds, 30 minutes to 72 hours. */
+  wait: number;
   strict: boolean;
   targetMint: PublicKey;
 }): { ix: TransactionInstruction; bide: PublicKey } {
@@ -137,7 +170,7 @@ export function createBideIx(args: {
     DISCRIMINATORS.create_bide,
     u64le(args.bideId),
     u64le(args.amount),
-    [WAITS[args.wait].index],
+    u32le(checkWait(args.wait)),
     [args.strict ? 1 : 0],
     args.targetMint.toBytes(),
   );
@@ -176,14 +209,14 @@ function settleIx(kind: "cancel" | "release", owner: PublicKey, bide: PublicKey)
 export const cancelIx = (owner: PublicKey, bide: PublicKey) => settleIx("cancel", owner, bide);
 export const releaseIx = (owner: PublicKey, bide: PublicKey) => settleIx("release", owner, bide);
 
-export function extendIx(owner: PublicKey, bide: PublicKey, wait: WaitChoice): TransactionInstruction {
+export function extendIx(owner: PublicKey, bide: PublicKey, wait: number): TransactionInstruction {
   return new TransactionInstruction({
     programId: programId(),
     keys: [
       { pubkey: owner, isSigner: true, isWritable: false },
       { pubkey: bide, isSigner: false, isWritable: true },
     ],
-    data: Buffer.from(concat(DISCRIMINATORS.extend, [WAITS[wait].index])),
+    data: Buffer.from(concat(DISCRIMINATORS.extend, u32le(checkWait(wait)))),
   });
 }
 

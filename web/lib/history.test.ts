@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildHistory, historyRow } from "./history";
+import { buildHistory, historyRow, historySummary, outcomeDue } from "./history";
 import type { Decision, Snapshot } from "./types";
 
 const DAY = 24 * 3600 * 1000;
@@ -60,10 +60,10 @@ describe("history rule", () => {
     expect(historyRow(snap([]))!.status).toBe("open");
     expect(historyRow(snap([{ kind: "extend", at, signatures: ["a"], priceUsd: 1 }]))!.status).toBe("open");
     const waiting = historyRow(snap([{ kind: "walk", at, signatures: ["a"], priceUsd: 1 }]), Date.parse(at) + 1000)!;
-    expect(waiting).toMatchObject({ status: "waiting", note: "Scored 24 hours after the decision." });
-    const late = historyRow(snap([{ kind: "walk", at, signatures: ["a"], priceUsd: 1 }]), Date.parse(at) + 2 * DAY)!;
-    expect(late.note).toBe("Waiting for the 24-hour price.");
-    expect(historyRow(snap([{ kind: "cancel", at, signatures: ["a"], priceUsd: 1, after24h: later(0.1) }]))).toMatchObject({ status: "unscored", saved: 0 });
+    expect(waiting).toMatchObject({ status: "waiting", checkAt: "2026-12-03T10:00:00.000Z" });
+    // Cancelled is never waiting for a score, with or without a later price.
+    expect(historyRow(snap([{ kind: "cancel", at, signatures: ["a"], priceUsd: 1 }]))).toMatchObject({ status: "cancelled", checkAt: null, note: "Cancelled · not scored" });
+    expect(historyRow(snap([{ kind: "cancel", at, signatures: ["a"], priceUsd: 1, after24h: later(0.1) }]))).toMatchObject({ status: "cancelled", saved: 0 });
     expect(historyRow(snap([{ kind: "walk", at, signatures: ["a"], priceUsd: 1, after24h: later(null) }]))!.status).toBe("unscored");
     expect(historyRow(snap([{ kind: "walk", at, signatures: ["a"], priceUsd: null, after24h: later(2) }]))!.status).toBe("unscored");
     expect(historyRow(snap([], { vault: undefined }))).toBeNull();
@@ -77,6 +77,27 @@ describe("history rule", () => {
       snap([{ kind: "walk", at, signatures: ["d"], priceUsd: 1 }], { id: "d", takenAt: "2026-11-30T00:00:00Z" }),
     ]);
     expect(rows.map((r) => r.id)).toEqual(["b", "c", "a", "d"]);
-    expect(totals).toEqual({ bides: 4, scored: 3, waiting: 1, saved: 2, missed: 3, gain: 0, loss: 1 });
+    expect(totals).toEqual({ bides: 4, scored: 3, waiting: 1, open: 0, cancelled: 0, saved: 2, missed: 3, gain: 0, loss: 1 });
+  });
+
+  it("counts our test wallet the way the plan says", () => {
+    // CLAUDIA walked away (not checked yet), Jimothy still open after Bide again, Punch cancelled.
+    const { totals } = buildHistory(
+      [
+        snap([{ kind: "walk", at, signatures: ["a"], priceUsd: 1 }], { id: "claudia" }),
+        snap([{ kind: "extend", at, signatures: ["b"], priceUsd: 1 }], { id: "jimothy" }),
+        snap([{ kind: "cancel", at, signatures: ["c"], priceUsd: 1 }], { id: "punch" }),
+      ],
+      Date.parse(at) + 1000,
+    );
+    expect(historySummary(totals)).toBe("0 scored · 1 waiting for the 24-hour check · 1 still open · 1 cancelled (not scored)");
+  });
+
+  it("knows when the 24-hour check is due", () => {
+    const walk = snap([{ kind: "walk", at, signatures: ["a"], priceUsd: 1 }]);
+    expect(outcomeDue(walk, Date.parse(at) + DAY - 1)).toBe(false);
+    expect(outcomeDue(walk, Date.parse(at) + DAY)).toBe(true);
+    expect(outcomeDue(snap([{ kind: "cancel", at, signatures: ["a"], priceUsd: 1 }]), Date.parse(at) + 2 * DAY)).toBe(false);
+    expect(outcomeDue(snap([]), Date.parse(at) + 2 * DAY)).toBe(false);
   });
 });

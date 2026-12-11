@@ -6,6 +6,14 @@ const nextConfig: NextConfig = {
   // Pin the project root to this folder, so a stray package-lock.json higher up
   // (for example in your home folder) isn't mistaken for the workspace root.
   turbopack: { root: process.cwd() },
+  // Old links (notifications sent before the new layout, shared links) still work.
+  async redirects() {
+    return [
+      { source: "/watch/:id", destination: "/app/bide/:id", permanent: false },
+      { source: "/token/:mint", destination: "/app/token/:mint", permanent: false },
+      { source: "/history", destination: "/app/history", permanent: false },
+    ];
+  },
   // Security headers on every page and API answer. frame-ancestors stops other
   // sites showing Bide in a frame (clickjacking a wallet app); the rest are
   // standard hardening that doesn't change how the app works.

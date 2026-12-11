@@ -3,6 +3,7 @@ import { json } from "@/lib/http";
 import { loadSnapshot, snapshotIdsForOwner } from "@/lib/store";
 import type { Snapshot } from "@/lib/types";
 import { rateLimit } from "@/lib/ratelimit";
+import { fillDueOutcomes } from "@/lib/wallet-view";
 
 export const dynamic = "force-dynamic";
 
@@ -19,5 +20,6 @@ export async function GET(req: Request, ctx: { params: Promise<{ owner: string }
   const snaps = (await Promise.all(ids.map((id) => loadSnapshot(id).catch(() => null)))).filter(
     (s): s is Snapshot => !!s && s.vault?.owner === owner,
   );
+  await fillDueOutcomes(snaps); // scoring doesn't wait for the background job
   return json(buildHistory(snaps));
 }

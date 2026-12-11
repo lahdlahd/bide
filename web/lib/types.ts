@@ -127,6 +127,8 @@ export interface WatchState {
   alertsSent: string[]; // big-change alert keys already sent
   lastDeepCheck: number | null; // unix seconds of the last CoinGecko comparison
   closedSeenAt: number | null; // unix seconds when the watcher first saw the vault closed
+  /** Big-change alerts the watcher found, for the in-app bell (newest last). */
+  log?: { key: string; text: string; at: number }[];
 }
 
 export interface TrendingToken {

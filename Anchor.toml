@@ -11,11 +11,10 @@ bide = "66c977aF2AowCzKL64Sf5GeGmq3sBNGh5pcQzo7cyL5p"
 [programs.mainnet]
 bide = "66c977aF2AowCzKL64Sf5GeGmq3sBNGh5pcQzo7cyL5p"
 
+# Localnet by default, so a plain `anchor deploy` never goes to mainnet by accident.
 [provider]
-cluster = "mainnet"
+cluster = "localnet"
 wallet = "~/.config/solana/id.json"
 
 [scripts]
 test = "cargo test"
-
-[hooks]

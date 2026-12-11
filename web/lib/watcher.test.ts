@@ -37,7 +37,7 @@ describe("planRound while waiting", () => {
     const first = planRound(EMPTY, { now: T0 + 60, snap: snap(), bide, check: { alerts: [liq], summary: "x" } });
     expect(first.messages).toHaveLength(1);
     expect(first.messages[0].body).toBe(liq.text);
-    expect(first.messages[0].url).toBe(`/watch/${ID}`);
+    expect(first.messages[0].url).toBe(`/app/bide/${ID}`);
     const again = planRound(first.state, { now: T0 + 400, snap: snap(), bide, check: { alerts: [liq], summary: "x" } });
     expect(again.messages).toEqual([]);
   });
@@ -56,7 +56,7 @@ describe("planRound when the wait ends", () => {
     expect(r.messages).toHaveLength(1);
     expect(r.messages[0].title).toBe("The wait is over: BONK");
     expect(r.messages[0].body).toContain("price down 12%");
-    expect(r.messages[0].url).toBe(`/watch/${ID}#decide`);
+    expect(r.messages[0].url).toBe(`/app/bide/${ID}#decide`);
     // The liquidity alert rode along in the summary, so it isn't sent again later.
     const later = planRound(r.state, { now: T0 + 4000, snap: snap(), bide, check: { alerts: [liq], summary: "x" } });
     expect(later.messages).toEqual([]);
@@ -109,6 +109,19 @@ describe("planRound after the vault closes", () => {
     const ext: Decision = { kind: "extend", at: new Date((T0 + 9000) * 1000).toISOString(), signatures: ["e"], priceUsd: 1 };
     const r = planRound(EMPTY, { now: T0 + 4000 + OUTCOME_AFTER_S, snap: snap([walk(T0 + 4000), ext]), bide: null, check: null });
     expect(r.outcomeDue).toBe(true);
+  });
+
+  it("stops at once for a cancelled bide, which is never scored", () => {
+    const cancel: Decision = { kind: "cancel", at: new Date(T0 * 1000).toISOString(), signatures: ["c"], priceUsd: 1 };
+    const r = planRound(EMPTY, { now: T0 + 60, snap: snap([cancel]), bide: null, check: null });
+    expect(r).toMatchObject({ done: true, outcomeDue: false });
+  });
+
+  it("keeps a log of big changes for the in-app bell", () => {
+    const bide = { unlockAt: T0 + 3600, extendCount: 0 };
+    const liq = { kind: "liquidity" as const, text: "Liquidity dropped 45% since you wanted it." };
+    const r = planRound(EMPTY, { now: T0 + 60, snap: snap(), bide, check: { alerts: [liq], summary: "x" } });
+    expect(r.state.log).toEqual([{ key: "alert:liquidity", text: expect.stringContaining("Liquidity dropped 45%"), at: T0 + 60 }]);
   });
 
   it("gives up on a vault closed with nothing recorded", () => {

@@ -59,10 +59,13 @@ export interface RoundPlan {
 /** What to send and remember this round, for one bide. */
 export function planRound(prev: WatchState, input: RoundInput): RoundPlan {
   const { now, snap, bide, check } = input;
-  const state: WatchState = { ...prev, alertsSent: [...prev.alertsSent] };
+  const state: WatchState = { ...prev, alertsSent: [...prev.alertsSent], log: [...(prev.log ?? [])] };
   const messages: PushMessage[] = [];
   const symbol = snap.market.symbol || "your token";
-  const url = `/watch/${snap.id}`;
+  const url = `/app/bide/${snap.id}`;
+  const log = (key: string, text: string) => {
+    state.log = [...(state.log ?? []).filter((l) => l.key !== key), { key, text, at: now }].slice(-20);
+  };
 
   if (check) state.lastDeepCheck = now;
 
@@ -70,7 +73,10 @@ export function planRound(prev: WatchState, input: RoundInput): RoundPlan {
     state.closedSeenAt = null;
     const waitOver = now >= bide.unlockAt;
     const fresh = check ? check.alerts.filter((a) => !state.alertsSent.includes(alertKey(a))) : [];
-    for (const a of fresh) state.alertsSent.push(alertKey(a));
+    for (const a of fresh) {
+      state.alertsSent.push(alertKey(a));
+      log(`alert:${alertKey(a)}`, `${symbol}: ${a.text}`);
+    }
 
     if (waitOver && state.waitEndedFor !== bide.unlockAt) {
       state.waitEndedFor = bide.unlockAt;
@@ -96,7 +102,8 @@ export function planRound(prev: WatchState, input: RoundInput): RoundPlan {
     // Closed but nothing recorded (yet): the app records it right after the transaction.
     return { messages, state, outcomeDue: false, done: now - state.closedSeenAt >= CLOSED_GRACE_S };
   }
-  if (final.after24h) return { messages, state, outcomeDue: false, done: true };
+  // Cancelled bides are never scored, so there's nothing left to watch.
+  if (final.after24h || final.kind === "cancel") return { messages, state, outcomeDue: false, done: true };
   const due = now >= Math.floor(Date.parse(final.at) / 1000) + OUTCOME_AFTER_S;
   return { messages, state, outcomeDue: due, done: false };
 }

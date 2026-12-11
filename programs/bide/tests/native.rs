@@ -9,7 +9,7 @@
 
 use anchor_lang::{error::ERROR_CODE_OFFSET, AccountDeserialize, InstructionData, ToAccountMetas};
 use anchor_lang::system_program;
-use bide::{BideError, BideStatus, Wait, MAX_DEPOSIT, USDC_MINT};
+use bide::{BideError, BideStatus, MAX_DEPOSIT, MAX_WAIT_SECONDS, MIN_WAIT_SECONDS, USDC_MINT};
 use solana_program_option::COption;
 use solana_program_pack::Pack;
 use solana_program_test::{processor, BanksClientError, ProgramTest, ProgramTestContext};
@@ -31,6 +31,10 @@ const TOKEN_ACCOUNT_RENT: u64 = 2_039_280;
 const MINT_RENT: u64 = 1_461_600;
 const START_USDC: u64 = 100_000_000; // 100 USDC
 const ONE_HOUR: i64 = 3600;
+// Wait lengths as the program takes them, in seconds.
+const W_1H: u32 = 3600;
+const W_6H: u32 = 6 * 3600;
+const W_24H: u32 = 24 * 3600;
 
 /// Anchor's entry has tighter lifetimes than the test harness expects.
 fn process(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
@@ -172,7 +176,7 @@ fn create_ix(
     usdc_mint: Pubkey,
     id: u64,
     amount: u64,
-    wait: Wait,
+    wait: u32,
     strict: bool,
     target_mint: Pubkey,
 ) -> Instruction {
@@ -192,7 +196,7 @@ fn create_ix(
         data: bide::instruction::CreateBide {
             bide_id: id,
             amount,
-            wait,
+            wait_seconds: wait,
             strict,
             target_mint,
         }
@@ -228,11 +232,11 @@ fn cancel_ix(signer: &Pubkey, owner_usdc: Pubkey, bide: Pubkey) -> Instruction {
     }
 }
 
-fn extend_ix(signer: &Pubkey, bide: Pubkey, wait: Wait) -> Instruction {
+fn extend_ix(signer: &Pubkey, bide: Pubkey, wait: u32) -> Instruction {
     Instruction {
         program_id: bide::ID,
         accounts: bide::accounts::ExtendBide { owner: *signer, bide }.to_account_metas(None),
-        data: bide::instruction::Extend { wait }.data(),
+        data: bide::instruction::Extend { wait_seconds: wait }.data(),
     }
 }
 
@@ -268,7 +272,7 @@ fn bide_err(e: BideError) -> u32 {
 }
 
 /// Creates a bide for alice and returns its PDA.
-async fn alice_bide(env: &mut Env, id: u64, amount: u64, wait: Wait, strict: bool) -> Pubkey {
+async fn alice_bide(env: &mut Env, id: u64, amount: u64, wait: u32, strict: bool) -> Pubkey {
     let owner = env.alice.kp.pubkey();
     let ix = create_ix(&owner, env.alice.usdc, USDC_MINT, id, amount, wait, strict, target());
     let kp = env.alice.kp.insecure_clone();
@@ -281,7 +285,7 @@ async fn alice_bide(env: &mut Env, id: u64, amount: u64, wait: Wait, strict: boo
 #[tokio::test]
 async fn create_moves_usdc_into_vault() {
     let mut env = setup().await;
-    let bide = alice_bide(&mut env, 1, 10_000_000, Wait::SixHours, false).await;
+    let bide = alice_bide(&mut env, 1, 10_000_000, W_6H, false).await;
 
     assert_eq!(usdc_balance(&mut env, vault_pda(&bide)).await, 10_000_000);
     let alice_usdc = env.alice.usdc;
@@ -298,7 +302,7 @@ async fn create_moves_usdc_into_vault() {
 #[tokio::test]
 async fn create_allows_exactly_the_cap() {
     let mut env = setup().await;
-    let bide = alice_bide(&mut env, 1, MAX_DEPOSIT, Wait::OneHour, false).await;
+    let bide = alice_bide(&mut env, 1, MAX_DEPOSIT, W_1H, false).await;
     assert_eq!(usdc_balance(&mut env, vault_pda(&bide)).await, MAX_DEPOSIT);
 }
 
@@ -306,7 +310,7 @@ async fn create_allows_exactly_the_cap() {
 async fn create_over_cap_fails() {
     let mut env = setup().await;
     let owner = env.alice.kp.pubkey();
-    let ix = create_ix(&owner, env.alice.usdc, USDC_MINT, 1, MAX_DEPOSIT + 1, Wait::OneHour, false, target());
+    let ix = create_ix(&owner, env.alice.usdc, USDC_MINT, 1, MAX_DEPOSIT + 1, W_1H, false, target());
     let kp = env.alice.kp.insecure_clone();
     let err = send(&mut env, ix, &kp).await.unwrap_err();
     assert_eq!(custom_code(err), bide_err(BideError::OverCap));
@@ -316,7 +320,7 @@ async fn create_over_cap_fails() {
 async fn create_zero_fails() {
     let mut env = setup().await;
     let owner = env.alice.kp.pubkey();
-    let ix = create_ix(&owner, env.alice.usdc, USDC_MINT, 1, 0, Wait::OneHour, false, target());
+    let ix = create_ix(&owner, env.alice.usdc, USDC_MINT, 1, 0, W_1H, false, target());
     let kp = env.alice.kp.insecure_clone();
     let err = send(&mut env, ix, &kp).await.unwrap_err();
     assert_eq!(custom_code(err), bide_err(BideError::ZeroAmount));
@@ -326,7 +330,7 @@ async fn create_zero_fails() {
 async fn create_with_usdc_as_target_fails() {
     let mut env = setup().await;
     let owner = env.alice.kp.pubkey();
-    let ix = create_ix(&owner, env.alice.usdc, USDC_MINT, 1, 1_000_000, Wait::OneHour, false, USDC_MINT);
+    let ix = create_ix(&owner, env.alice.usdc, USDC_MINT, 1, 1_000_000, W_1H, false, USDC_MINT);
     let kp = env.alice.kp.insecure_clone();
     let err = send(&mut env, ix, &kp).await.unwrap_err();
     assert_eq!(custom_code(err), bide_err(BideError::TargetIsUsdc));
@@ -337,7 +341,7 @@ async fn create_with_non_usdc_mint_fails() {
     let mut env = setup().await;
     let owner = env.alice.kp.pubkey();
     let (fake_mint, alice_fake) = (env.fake_mint, env.alice_fake);
-    let ix = create_ix(&owner, alice_fake, fake_mint, 1, 1_000_000, Wait::OneHour, false, target());
+    let ix = create_ix(&owner, alice_fake, fake_mint, 1, 1_000_000, W_1H, false, target());
     let kp = env.alice.kp.insecure_clone();
     let err = send(&mut env, ix, &kp).await.unwrap_err();
     assert_eq!(custom_code(err), bide_err(BideError::WrongMint));
@@ -349,7 +353,7 @@ async fn create_with_non_usdc_mint_fails() {
 #[tokio::test]
 async fn early_release_fails() {
     let mut env = setup().await;
-    let bide = alice_bide(&mut env, 1, 5_000_000, Wait::OneHour, false).await;
+    let bide = alice_bide(&mut env, 1, 5_000_000, W_1H, false).await;
     advance(&mut env, ONE_HOUR - 60).await;
     let ix = release_ix(&env.alice.kp.pubkey(), env.alice.usdc, bide);
     let kp = env.alice.kp.insecure_clone();
@@ -360,7 +364,7 @@ async fn early_release_fails() {
 #[tokio::test]
 async fn release_after_wait_returns_usdc_and_closes() {
     let mut env = setup().await;
-    let bide = alice_bide(&mut env, 1, 5_000_000, Wait::OneHour, false).await;
+    let bide = alice_bide(&mut env, 1, 5_000_000, W_1H, false).await;
     advance(&mut env, ONE_HOUR).await;
     let ix = release_ix(&env.alice.kp.pubkey(), env.alice.usdc, bide);
     let kp = env.alice.kp.insecure_clone();
@@ -375,7 +379,7 @@ async fn release_after_wait_returns_usdc_and_closes() {
 #[tokio::test]
 async fn double_release_fails() {
     let mut env = setup().await;
-    let bide = alice_bide(&mut env, 1, 5_000_000, Wait::OneHour, false).await;
+    let bide = alice_bide(&mut env, 1, 5_000_000, W_1H, false).await;
     advance(&mut env, ONE_HOUR).await;
     let kp = env.alice.kp.insecure_clone();
     let ix = release_ix(&kp.pubkey(), env.alice.usdc, bide);
@@ -388,7 +392,7 @@ async fn double_release_fails() {
 #[tokio::test]
 async fn wrong_signer_cannot_release() {
     let mut env = setup().await;
-    let bide = alice_bide(&mut env, 1, 5_000_000, Wait::OneHour, false).await;
+    let bide = alice_bide(&mut env, 1, 5_000_000, W_1H, false).await;
     advance(&mut env, ONE_HOUR).await;
     // Mallory signs and points the payout at her own USDC account.
     let ix = release_ix(&env.mallory.kp.pubkey(), env.mallory.usdc, bide);
@@ -402,7 +406,7 @@ async fn wrong_signer_cannot_release() {
 #[tokio::test]
 async fn owner_cannot_send_payout_to_someone_else() {
     let mut env = setup().await;
-    let bide = alice_bide(&mut env, 1, 5_000_000, Wait::OneHour, false).await;
+    let bide = alice_bide(&mut env, 1, 5_000_000, W_1H, false).await;
     advance(&mut env, ONE_HOUR).await;
     // Alice signs, but the destination is Mallory's account.
     let ix = release_ix(&env.alice.kp.pubkey(), env.mallory.usdc, bide);
@@ -416,7 +420,7 @@ async fn owner_cannot_send_payout_to_someone_else() {
 #[tokio::test]
 async fn cancel_works_any_time_when_not_strict() {
     let mut env = setup().await;
-    let bide = alice_bide(&mut env, 1, 7_000_000, Wait::OneDay, false).await;
+    let bide = alice_bide(&mut env, 1, 7_000_000, W_24H, false).await;
     let ix = cancel_ix(&env.alice.kp.pubkey(), env.alice.usdc, bide);
     let kp = env.alice.kp.insecure_clone();
     send(&mut env, ix, &kp).await.unwrap();
@@ -428,7 +432,7 @@ async fn cancel_works_any_time_when_not_strict() {
 #[tokio::test]
 async fn strict_cancel_blocked_until_wait_ends() {
     let mut env = setup().await;
-    let bide = alice_bide(&mut env, 1, 7_000_000, Wait::OneHour, true).await;
+    let bide = alice_bide(&mut env, 1, 7_000_000, W_1H, true).await;
     let kp = env.alice.kp.insecure_clone();
     let ix = cancel_ix(&kp.pubkey(), env.alice.usdc, bide);
 
@@ -444,7 +448,7 @@ async fn strict_cancel_blocked_until_wait_ends() {
 #[tokio::test]
 async fn wrong_signer_cannot_cancel() {
     let mut env = setup().await;
-    let bide = alice_bide(&mut env, 1, 7_000_000, Wait::OneHour, false).await;
+    let bide = alice_bide(&mut env, 1, 7_000_000, W_1H, false).await;
     let ix = cancel_ix(&env.mallory.kp.pubkey(), env.mallory.usdc, bide);
     let kp = env.mallory.kp.insecure_clone();
     assert!(send(&mut env, ix, &kp).await.is_err());
@@ -456,8 +460,8 @@ async fn wrong_signer_cannot_cancel() {
 #[tokio::test]
 async fn extend_before_wait_ends_fails() {
     let mut env = setup().await;
-    let bide = alice_bide(&mut env, 1, 3_000_000, Wait::OneHour, false).await;
-    let ix = extend_ix(&env.alice.kp.pubkey(), bide, Wait::SixHours);
+    let bide = alice_bide(&mut env, 1, 3_000_000, W_1H, false).await;
+    let ix = extend_ix(&env.alice.kp.pubkey(), bide, W_6H);
     let kp = env.alice.kp.insecure_clone();
     let err = send(&mut env, ix, &kp).await.unwrap_err();
     assert_eq!(custom_code(err), bide_err(BideError::StillWaiting));
@@ -466,10 +470,10 @@ async fn extend_before_wait_ends_fails() {
 #[tokio::test]
 async fn extend_keeps_usdc_and_sets_new_unlock() {
     let mut env = setup().await;
-    let bide = alice_bide(&mut env, 1, 3_000_000, Wait::OneHour, true).await;
+    let bide = alice_bide(&mut env, 1, 3_000_000, W_1H, true).await;
     advance(&mut env, ONE_HOUR).await;
     let kp = env.alice.kp.insecure_clone();
-    send(&mut env, extend_ix(&kp.pubkey(), bide, Wait::SixHours), &kp).await.unwrap();
+    send(&mut env, extend_ix(&kp.pubkey(), bide, W_6H), &kp).await.unwrap();
 
     let clock: Clock = env.ctx.banks_client.get_sysvar().await.unwrap();
     let state = read_bide(&mut env, bide).await;
@@ -487,14 +491,14 @@ async fn extend_keeps_usdc_and_sets_new_unlock() {
 #[tokio::test]
 async fn extend_is_capped_at_three() {
     let mut env = setup().await;
-    let bide = alice_bide(&mut env, 1, 3_000_000, Wait::OneHour, false).await;
+    let bide = alice_bide(&mut env, 1, 3_000_000, W_1H, false).await;
     let kp = env.alice.kp.insecure_clone();
     for _ in 0..3 {
         advance(&mut env, ONE_HOUR).await;
-        send(&mut env, extend_ix(&kp.pubkey(), bide, Wait::OneHour), &kp).await.unwrap();
+        send(&mut env, extend_ix(&kp.pubkey(), bide, W_1H), &kp).await.unwrap();
     }
     advance(&mut env, ONE_HOUR).await;
-    let err = send(&mut env, extend_ix(&kp.pubkey(), bide, Wait::OneHour), &kp).await.unwrap_err();
+    let err = send(&mut env, extend_ix(&kp.pubkey(), bide, W_1H), &kp).await.unwrap_err();
     assert_eq!(custom_code(err), bide_err(BideError::TooManyExtends));
 
     // The money can still come out.
@@ -507,11 +511,70 @@ async fn extend_is_capped_at_three() {
 #[tokio::test]
 async fn wrong_signer_cannot_extend() {
     let mut env = setup().await;
-    let bide = alice_bide(&mut env, 1, 3_000_000, Wait::OneHour, false).await;
+    let bide = alice_bide(&mut env, 1, 3_000_000, W_1H, false).await;
     advance(&mut env, ONE_HOUR).await;
-    let ix = extend_ix(&env.mallory.kp.pubkey(), bide, Wait::OneDay);
+    let ix = extend_ix(&env.mallory.kp.pubkey(), bide, W_24H);
     let kp = env.mallory.kp.insecure_clone();
     assert!(send(&mut env, ix, &kp).await.is_err());
+}
+
+// ---------------------------------------------------------------- wait length
+
+fn alice_create(env: &Env, id: u64, wait: u32) -> Instruction {
+    create_ix(&env.alice.kp.pubkey(), env.alice.usdc, USDC_MINT, id, 2_000_000, wait, false, target())
+}
+
+#[tokio::test]
+async fn wait_of_29_minutes_is_rejected() {
+    let mut env = setup().await;
+    let ix = alice_create(&env, 1, MIN_WAIT_SECONDS - 60);
+    let kp = env.alice.kp.insecure_clone();
+    let err = send(&mut env, ix, &kp).await.unwrap_err();
+    assert_eq!(custom_code(err), bide_err(BideError::WaitOutOfRange));
+}
+
+#[tokio::test]
+async fn wait_of_30_minutes_is_accepted() {
+    let mut env = setup().await;
+    let ix = alice_create(&env, 1, 30 * 60);
+    let kp = env.alice.kp.insecure_clone();
+    send(&mut env, ix, &kp).await.unwrap();
+    let state = read_bide(&mut env, bide_pda(&kp.pubkey(), 1)).await;
+    assert_eq!(state.unlock_at - state.created_at, 30 * 60);
+}
+
+#[tokio::test]
+async fn wait_of_72_hours_is_accepted() {
+    let mut env = setup().await;
+    let ix = alice_create(&env, 1, 72 * 3600);
+    let kp = env.alice.kp.insecure_clone();
+    send(&mut env, ix, &kp).await.unwrap();
+    let state = read_bide(&mut env, bide_pda(&kp.pubkey(), 1)).await;
+    assert_eq!(state.unlock_at - state.created_at, 72 * ONE_HOUR);
+}
+
+#[tokio::test]
+async fn wait_of_73_hours_is_rejected() {
+    let mut env = setup().await;
+    let ix = alice_create(&env, 1, MAX_WAIT_SECONDS + 3600);
+    let kp = env.alice.kp.insecure_clone();
+    let err = send(&mut env, ix, &kp).await.unwrap_err();
+    assert_eq!(custom_code(err), bide_err(BideError::WaitOutOfRange));
+}
+
+#[tokio::test]
+async fn bide_again_uses_the_same_limits() {
+    let mut env = setup().await;
+    let bide = alice_bide(&mut env, 1, 2_000_000, 30 * 60, false).await;
+    advance(&mut env, 30 * 60).await;
+    let kp = env.alice.kp.insecure_clone();
+    for bad in [MIN_WAIT_SECONDS - 1, MAX_WAIT_SECONDS + 1] {
+        let err = send(&mut env, extend_ix(&kp.pubkey(), bide, bad), &kp).await.unwrap_err();
+        assert_eq!(custom_code(err), bide_err(BideError::WaitOutOfRange));
+    }
+    send(&mut env, extend_ix(&kp.pubkey(), bide, 45 * 60), &kp).await.unwrap();
+    let clock: Clock = env.ctx.banks_client.get_sysvar().await.unwrap();
+    assert_eq!(read_bide(&mut env, bide).await.unlock_at, clock.unix_timestamp + 45 * 60);
 }
 
 // ---------------------------------------------------------------- several bides
@@ -519,8 +582,8 @@ async fn wrong_signer_cannot_extend() {
 #[tokio::test]
 async fn one_user_can_hold_several_bides() {
     let mut env = setup().await;
-    let a = alice_bide(&mut env, 1, 2_000_000, Wait::OneHour, false).await;
-    let b = alice_bide(&mut env, 2, 4_000_000, Wait::OneDay, true).await;
+    let a = alice_bide(&mut env, 1, 2_000_000, W_1H, false).await;
+    let b = alice_bide(&mut env, 2, 4_000_000, W_24H, true).await;
     assert_ne!(a, b);
     let alice_usdc = env.alice.usdc;
     assert_eq!(usdc_balance(&mut env, alice_usdc).await, START_USDC - 6_000_000);

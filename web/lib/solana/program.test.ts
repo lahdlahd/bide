@@ -12,7 +12,9 @@ import {
   extendIx,
   releaseIx,
   usdcToBaseUnits,
+  validWait,
   vaultPda,
+  waitLabel,
 } from "./program";
 import { usdcMint } from "./config";
 
@@ -30,16 +32,16 @@ describe("bide program client", () => {
   it("encodes create_bide args and accounts in the program's order", () => {
     const owner = Keypair.generate().publicKey;
     const target = Keypair.generate().publicKey;
-    const { ix, bide } = createBideIx({ owner, bideId: 7n, amount: 2_500_000n, wait: "6h", strict: true, targetMint: target });
+    const { ix, bide } = createBideIx({ owner, bideId: 7n, amount: 2_500_000n, wait: 6 * 3600, strict: true, targetMint: target });
     expect(bide.equals(bidePda(owner, 7n))).toBe(true);
     const d = ix.data;
     expect([...d.subarray(0, 8)]).toEqual(DISCRIMINATORS.create_bide);
     expect(d.readBigUInt64LE(8)).toBe(7n);
     expect(d.readBigUInt64LE(16)).toBe(2_500_000n);
-    expect(d[24]).toBe(1); // SixHours
-    expect(d[25]).toBe(1); // strict
-    expect(new PublicKey(d.subarray(26, 58)).equals(target)).toBe(true);
-    expect(d.length).toBe(58);
+    expect(d.readUInt32LE(24)).toBe(6 * 3600); // wait in seconds
+    expect(d[28]).toBe(1); // strict
+    expect(new PublicKey(d.subarray(29, 61)).equals(target)).toBe(true);
+    expect(d.length).toBe(61);
     expect(ix.keys.map((k) => [k.isSigner, k.isWritable])).toEqual([
       [true, true],
       [false, false],
@@ -58,9 +60,22 @@ describe("bide program client", () => {
     const bide = bidePda(owner, 1n);
     expect([...cancelIx(owner, bide).data]).toEqual(DISCRIMINATORS.cancel);
     expect([...releaseIx(owner, bide).data]).toEqual(DISCRIMINATORS.release);
-    const ext = extendIx(owner, bide, "24h");
-    expect([...ext.data]).toEqual([...DISCRIMINATORS.extend, 2]);
+    const ext = extendIx(owner, bide, 24 * 3600);
+    expect([...ext.data]).toEqual([...DISCRIMINATORS.extend, 0x80, 0x51, 0x01, 0x00]);
     expect(ext.keys).toHaveLength(2);
+  });
+
+  it("only builds waits from 30 minutes to 72 hours", () => {
+    const owner = Keypair.generate().publicKey;
+    const target = Keypair.generate().publicKey;
+    const bide = bidePda(owner, 1n);
+    expect(() => createBideIx({ owner, bideId: 1n, amount: 1n, wait: 29 * 60, strict: false, targetMint: target })).toThrow(/30 minutes and 72 hours/);
+    expect(() => createBideIx({ owner, bideId: 1n, amount: 1n, wait: 30 * 60, strict: false, targetMint: target })).not.toThrow();
+    expect(() => createBideIx({ owner, bideId: 1n, amount: 1n, wait: 72 * 3600, strict: false, targetMint: target })).not.toThrow();
+    expect(() => extendIx(owner, bide, 73 * 3600)).toThrow(/30 minutes and 72 hours/);
+    expect(waitLabel(5400)).toBe("90 minutes");
+    expect(waitLabel(48 * 3600)).toBe("48 hours");
+    expect(validWait(1800.5)).toBe(false);
   });
 
   it("decodes a bide account", () => {

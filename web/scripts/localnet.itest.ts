@@ -81,7 +81,7 @@ describe("bide program client on a local validator", () => {
   let strictBide: PublicKey;
 
   it("creates a bide and reads it back", async () => {
-    const { ix, bide } = createBideIx({ owner: user.publicKey, bideId: 1n, amount: 10_000_000n, wait: "1h", strict: false, targetMint: target });
+    const { ix, bide } = createBideIx({ owner: user.publicKey, bideId: 1n, amount: 10_000_000n, wait: 3600, strict: false, targetMint: target });
     await send(ix);
     open = bide;
     const b = await fetchBide(conn, bide);
@@ -91,12 +91,12 @@ describe("bide program client on a local validator", () => {
   });
 
   it("refuses more than 25 USDC", async () => {
-    const { ix } = createBideIx({ owner: user.publicKey, bideId: 2n, amount: 25_000_001n, wait: "1h", strict: false, targetMint: target });
+    const { ix } = createBideIx({ owner: user.publicKey, bideId: 2n, amount: 25_000_001n, wait: 3600, strict: false, targetMint: target });
     await failsWith(send(ix), /25 USDC cap/);
   });
 
   it("creates a strict bide and lists both for the wallet", async () => {
-    const { ix, bide } = createBideIx({ owner: user.publicKey, bideId: 3n, amount: 5_000_000n, wait: "24h", strict: true, targetMint: target });
+    const { ix, bide } = createBideIx({ owner: user.publicKey, bideId: 3n, amount: 5_000_000n, wait: 24 * 3600, strict: true, targetMint: target });
     await send(ix);
     strictBide = bide;
     const list = await fetchBidesForOwner(conn, user.publicKey);
@@ -105,7 +105,7 @@ describe("bide program client on a local validator", () => {
 
   it("blocks release, Bide again and strict cancel before the wait ends", async () => {
     await failsWith(send(releaseIx(user.publicKey, open)), /wait hasn't ended/);
-    await failsWith(send(extendIx(user.publicKey, open, "6h")), /wait hasn't ended/);
+    await failsWith(send(extendIx(user.publicKey, open, 6 * 3600)), /wait hasn't ended/);
     await failsWith(send(cancelIx(user.publicKey, strictBide)), /Strict mode/);
   });
 

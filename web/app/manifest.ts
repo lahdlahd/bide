@@ -6,10 +6,10 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Bide: wait before you buy",
     short_name: "Bide",
-    start_url: "/",
+    start_url: "/app",
     display: "standalone",
-    background_color: "#14161c",
-    theme_color: "#14161c",
+    background_color: "#0d1117",
+    theme_color: "#0d1117",
     icons: [{ src: "/icon.svg", sizes: "any", type: "image/svg+xml" }],
   };
 }
