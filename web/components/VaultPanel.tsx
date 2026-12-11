@@ -353,7 +353,7 @@ export default function VaultPanel({
         </button>
       )}
 
-      {!!bide && <AlertsToggle id={snap.id} />}
+      {!!bide && <AlertsToggle id={snap.id} owner={vault.owner} />}
 
       {note && <p className="note">{note}</p>}
       <ErrorNote message={error} />

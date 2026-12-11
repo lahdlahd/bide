@@ -5,10 +5,13 @@ import { JupiterError, swapPlan } from "@/lib/jupiter";
 import { canBuyNow } from "@/lib/solana/config";
 import { readBide, serverConnection } from "@/lib/solana/server";
 import { MAX_DEPOSIT_USDC } from "@/lib/solana/program";
+import { rateLimit } from "@/lib/ratelimit";
 
 // The Jupiter swap plan for a bide: all of its USDC into its token, for its
 // owner. Everything comes from the bide on chain, not from the browser.
 export async function GET(req: Request) {
+  const limited = await rateLimit(req, "quote");
+  if (limited) return limited;
   if (!canBuyNow()) return json({ error: "Buy now only works on mainnet, where Jupiter's routes are." }, 400);
   const url = new URL(req.url);
   const bide = url.searchParams.get("bide") ?? "";

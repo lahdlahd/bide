@@ -1,7 +1,9 @@
 import { json } from "@/lib/http";
-import { cluster, usdcMint } from "@/lib/solana/config";
+import { rateLimit } from "@/lib/ratelimit";
+import { cluster, programId, usdcMint } from "@/lib/solana/config";
 import { baseUnitsToUsdc } from "@/lib/solana/program";
-import { readBide } from "@/lib/solana/server";
+import { checkTx, readBide } from "@/lib/solana/server";
+import { checkCreate } from "@/lib/solana/verify";
 import { loadSnapshot, saveLink, saveSnapshot } from "@/lib/store";
 import { isSolanaAddress } from "@/lib/coingecko";
 
@@ -10,8 +12,13 @@ const MAX_GAP_SECONDS = 30 * 60;
 
 // Ties a snapshot to the bide account that holds the USDC. The server reads
 // the account itself, so a snapshot can only be linked to a real bide for the
-// same token, created just after the snapshot.
+// same token, created just after the snapshot. It also reads the transaction:
+// the owner must have signed it, it must have created this bide, and it must
+// carry a memo naming this snapshot, so nobody can tie their own snapshot to
+// someone else's bide.
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const limited = await rateLimit(req, "write");
+  if (limited) return limited;
   const { id } = await ctx.params;
   const snap = await loadSnapshot(id);
   if (!snap) return json({ error: "No snapshot with that id." }, 404);
@@ -41,6 +48,12 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   if (account.createdAt < takenAt - 120 || account.createdAt > takenAt + MAX_GAP_SECONDS)
     return json({ error: "That bide wasn't created right after this snapshot." }, 400);
 
+  const tx = await checkTx(signature, account.owner, null, usdcMint().toBase58()).catch(() => undefined);
+  if (tx === undefined) return json({ error: "Couldn't reach Solana to check the transaction. Try again shortly." }, 502);
+  if (tx === null) return json({ error: "Couldn't find that transaction on chain yet. Try again in a moment." }, 404);
+  const wrong = checkCreate(tx, programId().toBase58(), account.owner, bide, snap.id);
+  if (wrong) return json({ error: wrong }, 400);
+
   snap.vault = {
     bide,
     owner: account.owner,
@@ -51,7 +64,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     signature,
     cluster: `${cluster()}:${usdcMint().toBase58().slice(0, 4)}`,
   };
+  if (!(await saveLink(bide, snap.id, account.owner))) return json({ error: "That bide is already linked to another snapshot." }, 409);
   await saveSnapshot(snap);
-  await saveLink(bide, snap.id, account.owner);
   return json(snap, 201);
 }

@@ -143,7 +143,20 @@ header `Authorization: Bearer <CRON_SECRET>`. Locally, `npm run watcher` calls i
 
 "Notify me when the wait ends" on the waiting screen turns on Web Push for that bide. It works in
 Chrome, Edge, Firefox and Brave on desktop and Android. On an iPhone, Safari only allows it after
-"Add to Home Screen", and the button says so.
+"Add to Home Screen", and the button says so. Turning alerts on asks the bide's wallet to sign a
+short message (free, no transaction), so only the owner decides which browsers get them.
+
+## Security
+
+- The program has no admin key. Only the owner can settle or extend a bide, amounts are unsigned and
+  capped at 25 USDC, and the USDC only goes back to the owner's own account.
+- The server never trusts the browser about the chain. Linking a snapshot checks that the owner
+  signed the create transaction and that its memo names that snapshot. Recording a decision checks
+  that the owner signed the transaction and works out Cancel, Walk away, Buy now or Bide again from
+  the instruction itself.
+- API keys (CoinGecko, Jupiter, VAPID private key, Redis, cron secret) are only read in server-only
+  code. Every API route has a per-IP rate limit, and every page sends security headers that stop
+  framing. Token images are only shown from CoinGecko's own image hosts.
 
 ## The decision screen
 

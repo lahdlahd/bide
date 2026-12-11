@@ -8,6 +8,7 @@ import { Connection, Keypair, LAMPORTS_PER_SOL, sendAndConfirmTransaction, Trans
 import { beforeAll, describe, expect, it } from "vitest";
 import { rpcUrl, usdcMint } from "@/lib/solana/config";
 import { associatedTokenAddress, cancelIx, createAtaIdempotentIx, createBideIx, TOKEN_PROGRAM_ID } from "@/lib/solana/program";
+import { linkMemoIx } from "@/lib/solana/verify";
 
 const base = process.env.BIDE_BASE_URL!;
 const conn = new Connection(rpcUrl(), "confirmed");
@@ -58,7 +59,18 @@ describe("link and decision routes", () => {
     const wrongId = writeSnapshot(Keypair.generate().publicKey.toBase58(), false);
     const mockId = writeSnapshot(target.toBase58(), true);
     const { ix, bide } = createBideIx({ owner: user.publicKey, bideId: 42n, amount: 3_000_000n, wait: "6h", strict: false, targetMint: target });
-    const sig = await send(ix);
+    const sig = await send(ix, linkMemoIx(id));
+
+    // Someone else's snapshot for the same token can't claim this bide: the memo names the owner's snapshot.
+    const attackerId = writeSnapshot(target.toBase58(), false);
+    const stolen = await post(`/api/snapshot/${attackerId}/link`, { bide: bide.toBase58(), signature: sig });
+    expect(stolen.status).toBe(400);
+    expect((await stolen.json()).error).toMatch(/different snapshot/);
+    // A real transaction that didn't create this bide doesn't count either.
+    const { ix: ix2, bide: bide2 } = createBideIx({ owner: user.publicKey, bideId: 43n, amount: 1_000_000n, wait: "1h", strict: false, targetMint: target });
+    const sig2 = await send(ix2, linkMemoIx(attackerId));
+    expect((await post(`/api/snapshot/${id}/link`, { bide: bide.toBase58(), signature: sig2 })).status).toBe(400);
+    await send(cancelIx(user.publicKey, bide2));
 
     expect((await post(`/api/snapshot/${mockId}/link`, { bide: bide.toBase58(), signature: sig })).status).toBe(400);
     expect((await post(`/api/snapshot/${wrongId}/link`, { bide: bide.toBase58(), signature: sig })).status).toBe(400);
@@ -75,7 +87,10 @@ describe("link and decision routes", () => {
     expect((await post(`/api/snapshot/${id}/decision`, { kind: "cancel", signatures: [sig] })).status).toBe(400);
 
     const cancelSig = await send(cancelIx(user.publicKey, bide));
-    const decided = await post(`/api/snapshot/${id}/decision`, { kind: "cancel", signatures: [cancelSig] });
+    // The browser can't relabel a cancel as a Buy now.
+    expect((await post(`/api/snapshot/${id}/decision`, { kind: "buy", signatures: [cancelSig] })).status).toBe(400);
+    // A cancel before the wait ends is recorded as a cancel, even if the browser says Walk away.
+    const decided = await post(`/api/snapshot/${id}/decision`, { kind: "walk", signatures: [cancelSig] });
     expect(decided.status).toBe(201);
     const after = await decided.json();
     expect(after.decisions).toHaveLength(1);

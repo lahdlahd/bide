@@ -14,6 +14,8 @@ export interface Kv {
   sadd(set: string, member: string): Promise<void>;
   srem(set: string, member: string): Promise<void>;
   smembers(set: string): Promise<string[]>;
+  /** Adds 1 to a counter that disappears after `ttlSeconds`; returns the new count. */
+  incr(key: string, ttlSeconds: number): Promise<number>;
   readonly kind: "redis" | "files";
 }
 
@@ -76,6 +78,12 @@ export class RedisKv implements Kv {
     const v = await this.cmd("SMEMBERS", this.prefix + set);
     return Array.isArray(v) ? v.map(String) : [];
   }
+  async incr(key: string, ttlSeconds: number) {
+    checkKey(key);
+    const n = Number(await this.cmd("INCR", this.prefix + key));
+    if (n === 1) await this.cmd("EXPIRE", this.prefix + key, String(ttlSeconds));
+    return n;
+  }
 }
 
 /** One JSON file per key under BIDE_DATA_DIR. Fine for one person on one machine. */
@@ -131,6 +139,17 @@ export class FileKv implements Kv {
   async srem(set: string, member: string) {
     const m = await this.smembers(set);
     if (m.includes(member)) await this.writeSet(set, m.filter((x) => x !== member));
+  }
+  // Counters only matter for rate limits, so on your own machine they live in memory.
+  private counters = new Map<string, { n: number; until: number }>();
+  async incr(key: string, ttlSeconds: number) {
+    checkKey(key);
+    const now = Date.now();
+    const c = this.counters.get(key);
+    const next = c && c.until > now ? { n: c.n + 1, until: c.until } : { n: 1, until: now + ttlSeconds * 1000 };
+    this.counters.set(key, next);
+    if (this.counters.size > 10_000) for (const [k, v] of this.counters) if (v.until <= now) this.counters.delete(k);
+    return next.n;
   }
 }
 

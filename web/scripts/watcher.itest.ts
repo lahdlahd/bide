@@ -13,6 +13,9 @@ import { Connection, Keypair, LAMPORTS_PER_SOL, sendAndConfirmTransaction, Trans
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { rpcUrl, usdcMint } from "@/lib/solana/config";
 import { associatedTokenAddress, cancelIx, createAtaIdempotentIx, createBideIx, TOKEN_PROGRAM_ID } from "@/lib/solana/program";
+import { linkMemoIx } from "@/lib/solana/verify";
+import { alertsMessage } from "@/lib/wallet-auth";
+import { signMessage } from "./itest-sign";
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const ece = require("http_ece") as { decrypt: (b: Buffer, o: Record<string, unknown>) => Buffer };
 
@@ -104,12 +107,19 @@ describe("watcher and Web Push", () => {
   it("subscribes a browser to a bide", async () => {
     id = await writeSnapshot(target.toBase58());
     const { ix, bide: b } = createBideIx({ owner: user.publicKey, bideId: 7n, amount: 2_000_000n, wait: "1h", strict: false, targetMint: target });
-    const sig = await send(ix);
+    const sig = await send(ix, linkMemoIx(id));
     bide = b.toBase58();
     expect((await post(`/api/snapshot/${id}/link`, { bide, signature: sig })).status).toBe(201);
 
-    expect((await post(`/api/snapshot/${id}/push`, { subscription: { ...subscription, endpoint: "http://insecure.example" } })).status).toBe(400);
-    expect((await post(`/api/snapshot/${id}/push`, { subscription })).status).toBe(201);
+    const at = Math.floor(Date.now() / 1000);
+    const ownerSig = signMessage(user, alertsMessage(id, subscription.endpoint, at));
+    expect((await post(`/api/snapshot/${id}/push`, { subscription: { ...subscription, endpoint: "http://insecure.example" }, signature: ownerSig, at })).status).toBe(400);
+    // Nobody but the owner can add a browser to this bide's alerts.
+    expect((await post(`/api/snapshot/${id}/push`, { subscription })).status).toBe(401);
+    const stranger = signMessage(Keypair.generate(), alertsMessage(id, subscription.endpoint, at));
+    expect((await post(`/api/snapshot/${id}/push`, { subscription, signature: stranger, at })).status).toBe(403);
+    expect((await post(`/api/snapshot/${id}/push`, { subscription, signature: ownerSig, at: at - 3600 })).status).toBe(401);
+    expect((await post(`/api/snapshot/${id}/push`, { subscription, signature: ownerSig, at })).status).toBe(201);
     const check = await (await fetch(`${base}/api/snapshot/${id}/push?endpoint=${encodeURIComponent(subscription.endpoint)}`)).json();
     expect(check).toEqual({ subscribed: true, pushReady: true });
   });

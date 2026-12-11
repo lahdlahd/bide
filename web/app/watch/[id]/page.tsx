@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Attribution, ErrorNote, MockBanner } from "@/components/Bits";
 import type { Comparison } from "@/lib/compare";
-import { ago, count, percent, shortAddress, tone, usd } from "@/lib/format";
+import { ago, count, percent, shortAddress, tone, usd, safeImageUrl } from "@/lib/format";
 import type { Candle, Snapshot } from "@/lib/types";
 import { isMissing } from "@/lib/types";
 
@@ -105,7 +105,7 @@ export default function Watch() {
       <MockBanner on={snap.mock || !!live?.mock} />
       <section className="card">
         <div className="token-head">
-          {m.imageUrl ? <img src={m.imageUrl} alt="" width={40} height={40} /> : <span className="dot big" />}
+          {safeImageUrl(m.imageUrl) ? <img src={safeImageUrl(m.imageUrl)!} alt="" width={40} height={40} /> : <span className="dot big" />}
           <div>
             <h1>
               {m.symbol} <span className="muted">{m.name}</span>

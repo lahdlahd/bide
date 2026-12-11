@@ -6,6 +6,7 @@
 //              against the USDC that went in.
 //   Cancel:    shown, not scored (the user took the money back before deciding).
 // Both totals are always shown together. Pure functions: safe on server and client.
+import { safeImageUrl } from "./format";
 import { finalDecision } from "./watcher";
 import type { DecisionKind, PriceAt, Snapshot } from "./types";
 
@@ -67,7 +68,7 @@ export function historyRow(snap: Snapshot, now = Date.now()): HistoryRow | null 
     mint: snap.mint,
     symbol: snap.market.symbol,
     name: snap.market.name,
-    imageUrl: snap.market.imageUrl,
+    imageUrl: safeImageUrl(snap.market.imageUrl),
     amountUsdc: snap.vault.amountUsdc,
     strict: snap.vault.strict,
     wantedAt: snap.takenAt,

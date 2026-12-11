@@ -103,6 +103,7 @@ export interface Decision {
   priceUsd: number | null; // token price (CoinGecko) when decided
   usdcSpent?: number | null; // Buy now: USDC that went into the swap
   tokensReceived?: number | null; // Buy now: tokens that arrived, read from the transaction
+  unlockAt?: number; // Bide again: when the new wait ends (unix seconds), worked out from the chain
   /** The token's price 24 hours after the decision, filled in by the watcher (history rule). */
   after24h?: PriceAt | null;
 }

@@ -2,9 +2,12 @@ import { isSolanaAddress } from "@/lib/coingecko";
 import { fail, json } from "@/lib/http";
 import { takeSnapshot } from "@/lib/snapshot";
 import { saveSnapshot } from "@/lib/store";
+import { rateLimit } from "@/lib/ratelimit";
 
 // Day 3 ties each snapshot to the bide's on-chain account when the vault is created.
 export async function POST(req: Request) {
+  const limited = await rateLimit(req, "snapshot");
+  if (limited) return limited;
   let mint = "";
   try {
     mint = String(((await req.json()) as { mint?: unknown }).mint ?? "").trim();

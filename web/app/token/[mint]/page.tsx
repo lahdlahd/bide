@@ -3,7 +3,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Attribution, ErrorNote, MockBanner } from "@/components/Bits";
 import LockForm from "@/components/LockForm";
-import { count, percent, shortAddress, usd } from "@/lib/format";
+import { count, percent, shortAddress, usd, safeImageUrl } from "@/lib/format";
 import type { Authority, TokenMarket, TokenSafety } from "@/lib/types";
 
 function authorityText(a: Authority, what: string) {
@@ -44,7 +44,7 @@ export default function TokenPage() {
       <MockBanner on={data.mock} />
       <section className="card">
         <div className="token-head">
-          {m.imageUrl ? <img src={m.imageUrl} alt="" width={40} height={40} /> : <span className="dot big" />}
+          {safeImageUrl(m.imageUrl) ? <img src={safeImageUrl(m.imageUrl)!} alt="" width={40} height={40} /> : <span className="dot big" />}
           <div>
             <h1>
               {m.symbol} <span className="muted">{m.name}</span>

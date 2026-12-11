@@ -41,3 +41,15 @@ export function tone(n: number | null | undefined): "up" | "down" | "flat" {
   if (n === null || n === undefined || Math.abs(n) < 0.5) return "flat";
   return n > 0 ? "up" : "down";
 }
+
+/** Token pictures come from metadata the token's creator sets, so only CoinGecko's own image hosts are shown. */
+const IMAGE_HOSTS = new Set(["coin-images.coingecko.com", "assets.coingecko.com", "assets.geckoterminal.com"]);
+export function safeImageUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && IMAGE_HOSTS.has(u.hostname) ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}

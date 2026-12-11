@@ -34,11 +34,15 @@ export async function loadSnapshot(id: string): Promise<Snapshot | null> {
 // ---- bide account -> snapshot ----
 
 /** Remembers which snapshot a bide account belongs to, and puts it on the watch list. */
-export async function saveLink(bide: string, snapshotId: string, owner?: string): Promise<void> {
+/** Ties a bide to its snapshot. A bide keeps its first link: returns false if it already belongs to another snapshot. */
+export async function saveLink(bide: string, snapshotId: string, owner?: string): Promise<boolean> {
   if (!validAddress(bide) || !validId(snapshotId)) throw new Error("bad link");
+  const existing = await getJson<{ snapshotId: string }>(`links/${bide}`);
+  if (existing && existing.snapshotId !== snapshotId) return false;
   await kv().set(`links/${bide}`, JSON.stringify({ snapshotId }));
   await kv().sadd("watch/active", snapshotId);
   if (owner && validAddress(owner)) await kv().sadd(`owners/${owner}`, snapshotId);
+  return true;
 }
 
 export async function findSnapshotIdForBide(bide: string): Promise<string | null> {

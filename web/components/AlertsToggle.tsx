@@ -1,7 +1,14 @@
 "use client";
 // "Tell me when the wait ends": turns on Web Push for one bide in this browser.
 // The notifications come from the watcher, so they arrive with the tab closed.
+// Turning them on asks the owner's wallet to sign a short message (free, no
+// transaction), so only the owner can choose which browsers get the alerts.
+import { useWallet } from "@solana/wallet-adapter-react";
+import { useWalletModal } from "@solana/wallet-adapter-react-ui";
+import bs58 from "bs58";
 import { useEffect, useState } from "react";
+import { shortAddress } from "@/lib/format";
+import { alertsMessage } from "@/lib/wallet-auth";
 
 type State = "loading" | "unsupported" | "ios-home-screen" | "off-server" | "blocked" | "off" | "on" | "busy";
 
@@ -26,9 +33,12 @@ async function registration() {
   return (await navigator.serviceWorker.getRegistration("/")) ?? (await navigator.serviceWorker.register("/sw.js", { scope: "/" }));
 }
 
-export default function AlertsToggle({ id }: { id: string }) {
+export default function AlertsToggle({ id, owner }: { id: string; owner: string }) {
   const [state, setState] = useState<State>("loading");
   const [error, setError] = useState<string | null>(null);
+  const wallet = useWallet();
+  const { setVisible } = useWalletModal();
+  const isOwner = wallet.publicKey?.toBase58() === owner;
 
   useEffect(() => {
     (async () => {
@@ -52,6 +62,9 @@ export default function AlertsToggle({ id }: { id: string }) {
 
   async function turnOn() {
     setError(null);
+    if (!wallet.publicKey) return setVisible(true);
+    if (!isOwner) return setError(`Connect the wallet that owns this bide (${shortAddress(owner)}) to get its alerts.`);
+    if (!wallet.signMessage) return setError("This wallet can't sign messages, so it can't turn on alerts.");
     setState("busy");
     try {
       const perm = await Notification.requestPermission();
@@ -59,10 +72,12 @@ export default function AlertsToggle({ id }: { id: string }) {
       const reg = await registration();
       await navigator.serviceWorker.ready;
       const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(VAPID) }));
+      const at = Math.floor(Date.now() / 1000);
+      const signed = await wallet.signMessage(new TextEncoder().encode(alertsMessage(id, sub.endpoint, at)));
       const r = await fetch(`/api/snapshot/${id}/push`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ subscription: sub.toJSON() }),
+        body: JSON.stringify({ subscription: sub.toJSON(), signature: bs58.encode(signed), at }),
       });
       if (!r.ok) throw new Error((await r.json()).error || "Couldn't turn notifications on.");
       setState("on");
@@ -104,7 +119,7 @@ export default function AlertsToggle({ id }: { id: string }) {
       )}
       {(state === "off" || state === "busy") && (
         <button className="secondary" onClick={turnOn} disabled={state === "busy"}>
-          {state === "busy" ? "Asking your browser…" : "Notify me when the wait ends"}
+          {state === "busy" ? "Asking your browser and wallet…" : "Notify me when the wait ends"}
         </button>
       )}
       {state === "blocked" && <p className="muted small">Notifications are blocked for this site. Allow them in your browser&apos;s site settings to get alerts.</p>}

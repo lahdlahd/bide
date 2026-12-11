@@ -14,6 +14,7 @@ import type {
 } from "./types";
 import * as mock from "./mock";
 import { isExcluded } from "./filters";
+import { safeImageUrl } from "./format";
 
 const NETWORK = "solana";
 
@@ -132,7 +133,7 @@ export async function trending(): Promise<TrendingToken[]> {
         mint,
         name: pick.tok.attributes.name ?? "",
         symbol: pick.tok.attributes.symbol ?? "",
-        imageUrl: pick.tok.attributes.image_url ?? null,
+        imageUrl: safeImageUrl(pick.tok.attributes.image_url),
         priceUsd: num(pick.isBase ? a.base_token_price_usd : a.quote_token_price_usd),
         change24hPercent: pick.isBase ? num(a.price_change_percentage?.h24) : null,
         liquidityUsd: num(a.reserve_in_usd),
@@ -178,7 +179,7 @@ export async function tokenMarket(mint: string): Promise<TokenMarket> {
     mint,
     name: a.name ?? "",
     symbol: a.symbol ?? "",
-    imageUrl: a.image_url ?? null,
+    imageUrl: safeImageUrl(a.image_url),
     priceUsd: num(a.price_usd),
     liquidityUsd: num(a.total_reserve_in_usd),
     volume24hUsd: num(a.volume_usd?.h24),

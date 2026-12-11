@@ -18,6 +18,7 @@ import {
   type WaitChoice,
 } from "@/lib/solana/program";
 import { sendInstructions } from "@/lib/solana/send";
+import { linkMemoIx } from "@/lib/solana/verify";
 
 /** Rent for the bide and vault accounts (comes back when the bide closes) plus fees. */
 const MIN_SOL = 0.005;
@@ -98,7 +99,8 @@ export default function LockForm({ mint, symbol, mock, hasPrice }: { mint: strin
       id = await snapshot();
       setStep("wallet");
       const { ix, bide } = createBideIx({ owner, bideId: newBideId(), amount: units, wait, strict, targetMint: new PublicKey(mint) });
-      const signature = await sendInstructions(wallet, connection, owner, [ix]);
+      // The memo names the snapshot, so the server can tell this bide belongs to it.
+      const signature = await sendInstructions(wallet, connection, owner, [ix, linkMemoIx(id)]);
       setPending({ id, bide: bide.toBase58(), signature });
       setStep("link");
       await linkWithRetry(id, bide.toBase58(), signature);
