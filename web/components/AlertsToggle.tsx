@@ -33,6 +33,11 @@ async function registration() {
 export default function AlertsToggle({ id, owner }: { id: string; owner: string }) {
   const [state, setState] = useState<State>("loading");
   const [error, setError] = useState<string | null>(null);
+  // Which step a "busy" press is waiting on, and whether it has waited long enough
+  // to show the hint. Edge (and Chrome's quiet mode) can hide the permission
+  // question as a small icon in the address bar, so people wait on nothing.
+  const [step, setStep] = useState<"browser" | "wallet" | null>(null);
+  const [slow, setSlow] = useState(false);
   const wallet = useWallet();
   const { setVisible } = useWalletModal();
   const isOwner = wallet.publicKey?.toBase58() === owner;
@@ -55,18 +60,27 @@ export default function AlertsToggle({ id, owner }: { id: string; owner: string 
     })();
   }, [id]);
 
+  useEffect(() => {
+    setSlow(false);
+    if (state !== "busy" || step !== "browser") return;
+    const t = setTimeout(() => setSlow(true), 4000);
+    return () => clearTimeout(t);
+  }, [state, step]);
+
   async function turnOn() {
     setError(null);
     if (!wallet.publicKey) return setVisible(true);
     if (!isOwner) return setError(`Connect the wallet that started this bide (${shortAddress(owner)}) to get its alerts.`);
     if (!wallet.signMessage) return setError("This wallet can't sign messages, so it can't turn on alerts.");
     setState("busy");
+    setStep(Notification.permission === "granted" ? "wallet" : "browser");
     try {
       const perm = await Notification.requestPermission();
       if (perm !== "granted") return setState(perm === "denied" ? "blocked" : "off");
       const reg = await registration();
       await navigator.serviceWorker.ready;
       const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(VAPID) }));
+      setStep("wallet");
       const at = Math.floor(Date.now() / 1000);
       const signed = await wallet.signMessage(new TextEncoder().encode(alertsMessage(id, sub.endpoint, at)));
       const r = await fetch(`/api/snapshot/${id}/push`, {
@@ -79,6 +93,8 @@ export default function AlertsToggle({ id, owner }: { id: string; owner: string 
     } catch (e) {
       setError((e as Error).message);
       setState("off");
+    } finally {
+      setStep(null);
     }
   }
 
@@ -113,8 +129,22 @@ export default function AlertsToggle({ id, owner }: { id: string; owner: string 
       {(state === "off" || state === "busy") && (
         <button className="btn btn-secondary" onClick={turnOn} disabled={state === "busy"}>
           {state === "busy" ? <Spinner /> : <Bell size={18} strokeWidth={1.75} />}
-          {state === "busy" ? "Approve in your browser and wallet…" : "Notify me when the wait ends"}
+          {state !== "busy"
+            ? "Notify me when the wait ends"
+            : step === "browser"
+              ? "Allow notifications in your browser…"
+              : "Approve in your wallet…"}
         </button>
+      )}
+      {state === "busy" && step === "browser" && slow && (
+        <p className="caption">
+          No question showing? Some browsers, Edge for one, hide it as a small bell icon at the left end of the address
+          bar. Click it and choose Allow. Or open this site&apos;s settings from the padlock, set Notifications to Allow, then{" "}
+          <button className="link-btn small" onClick={() => { setState("off"); setStep(null); }}>
+            start again
+          </button>
+          .
+        </p>
       )}
       {state === "blocked" && <p className="caption">Alerts are blocked for this site. Allow notifications in your browser&apos;s site settings.</p>}
       {state === "off-server" && <p className="caption">Alerts aren&apos;t set up on this server yet.</p>}
