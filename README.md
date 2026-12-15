@@ -10,12 +10,31 @@ missed.
 
 Built for the Long Tail hackathon (CoinGecko API x Superteam), Consumer Apps track.
 
-- **Live app:** _add the link on Dec 14_
-- **Demo video:** _add the link on Dec 14_
+- **Live app:** https://bide-gamma.vercel.app
+- **Demo video:** https://youtu.be/HKa4XLVgfeU
+- **Demo wallet (read only, no wallet needed):** https://bide-gamma.vercel.app/app/wallet/Dmih8opm8K5SqCcNsw27B94CWd5w6b1G4Pp7dCf3abmX
 
 **Unaudited hackathon build.** The vault runs on Solana mainnet and the program caps each deposit
 at 25 USDC. Bide is a speed bump, not a prison: you can still buy the token somewhere else. It just
 gives you a pause and the facts. Strict mode is there if you want a harder rule inside Bide.
+
+## On Solana mainnet
+
+| | |
+| --- | --- |
+| Program ID | [`66c977aF2AowCzKL64Sf5GeGmq3sBNGh5pcQzo7cyL5p`](https://solscan.io/account/66c977aF2AowCzKL64Sf5GeGmq3sBNGh5pcQzo7cyL5p) |
+| Deployed | Dec 12, 2026, slot 480720752 (SBPF v3 build, sha256 `1e06884940d38ff52fbb37e728d5d66ac688baaa01071dc064867e9acf65b71b`) |
+| Upgrade authority | `3fso81cX11uvEtcND61WG7StL2cb5sugDJDg61uD7Hhz` (a Bide-only deploy wallet) |
+| USDC | Circle's mainnet USDC `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`, 25 USDC cap per bide |
+
+### First real bides (demo wallet, Dec 12)
+
+| Bide | Lock | Decision | Score 24 h later |
+| --- | --- | --- | --- |
+| 1 USDC on BEAT, 30-minute wait | [lock tx](https://solscan.io/tx/m53aYJ33xrSBWmgUsb911ymVRJaPaJJk2iiCj9QZBocKH6QsSdk8RLP6oJ8bzR49i985WcH2b3hgj9W4dq81AkP) | [Walk away](https://solscan.io/tx/2povU1DBi7BHg8cBUv2mxwZv63ZJfQNyyNnoVU7hCyoPpHYaFCr6hKFY4d3gPmsdJZMSzqsFdrUH2VQ8W6X8tgjV): USDC back to the wallet | BEAT fell 76.7%: saved $0.77 |
+| 2 USDC on Cephalon, 30-minute wait | [lock tx](https://solscan.io/tx/5EyUusA5zHvpUMAj8KdkeqXXwASwPbXrSHUVoiZoieuaFbb2wPnZuU3FaAktJN98J8Qg5QtMTA8qrb1gfdUEbZeX) | [Buy now](https://solscan.io/tx/rXFbg4LwPkeRWBdcUR2qHKsFZN28Zo5udoreEJJtfEegszvSJAHZBmQMhntVgJdPt3iTJW8154172Nwp5Ui4nL4): release plus Jupiter swap in one transaction, 1,335,989 Cephalon received | Worth $1.69: down $0.31 |
+
+Bide accounts: BEAT [`BDqoYqqvY53VhMG5gvTorUw8SpWQXHKVWRBTjccqnwiz`](https://solscan.io/account/BDqoYqqvY53VhMG5gvTorUw8SpWQXHKVWRBTjccqnwiz), Cephalon [`eqQV2gd7zBEsAxcgbuPKtVz2ys45TG7dxqPYKVyZufP`](https://solscan.io/account/eqQV2gd7zBEsAxcgbuPKtVz2ys45TG7dxqPYKVyZufP).
 
 ## Try it
 
@@ -34,7 +53,13 @@ Or look without a wallet: the landing page links to the demo wallet's bides, rea
 
 ## Screenshots
 
-_Taken from the live app on Dec 14 and saved in `docs/screenshots/`._
+Taken from the live app on mainnet, Dec 15.
+
+| Landing page | History, scored both ways |
+| --- | --- |
+| ![Bide landing page](docs/screenshots/landing.png) | ![History of the demo wallet: walking away from BEAT saved $0.77, the Cephalon buy is down $0.31](docs/screenshots/history.png) |
+| **A finished bide** | **What changed while you waited** |
+| ![The BEAT bide after walking away, with the price chart since it was wanted](docs/screenshots/decision.png) | ![What changed for BEAT: price, liquidity, holders, top 10 share, mint and freeze authority, top holders selling and large sells](docs/screenshots/what-changed.png) |
 
 # Program (`programs/bide/`)
 
